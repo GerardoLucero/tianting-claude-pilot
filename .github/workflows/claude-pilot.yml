@@ -1,0 +1,57 @@
+# Piloto de Claude por federacion de identidad (WIF) con la identidad OIDC de GitHub Actions.
+# Solo se dispara a mano (workflow_dispatch): quien no tenga permiso de escritura en el repo no puede ejecutarlo,
+# y los forks y pull requests no lo activan. El repo es PUBLICO: los registros de ejecucion tambien lo son,
+# asi que aqui solo se usan casos sinteticos y nada de este repo debe contener datos reales ni secretos.
+name: claude-pilot
+
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: "Caso sintetico para Claude (sin datos reales)"
+        required: true
+        type: string
+      model:
+        description: "Modelo"
+        required: false
+        default: "claude-haiku-5-5"
+        type: string
+
+permissions:
+  contents: read
+  id-token: write   # necesario para pedir el token OIDC de GitHub que Anthropic canjea
+
+concurrency:
+  group: claude-pilot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Antes de usar de verdad: fijar ambas acciones a un SHA de commit en lugar de la etiqueta movil.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - id: claude
+        uses: anthropics/claude-code-action@v1
+        with:
+          # Identificadores de federacion: no son credenciales. Se guardan como variables del repo (Settings > Variables).
+          anthropic_federation_rule_id: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+          anthropic_organization_id: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+          anthropic_service_account_id: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+          anthropic_workspace_id: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
+          prompt: ${{ inputs.prompt }}
+          # Sin herramientas de escritura, pocas vueltas, modelo barato. show_full_output queda en su valor por defecto (false).
+          claude_args: |
+            --model ${{ inputs.model }}
+            --max-turns 3
+            --allowedTools "Read"
+
+      - name: Resumen de la ejecucion (sin el contenido de la respuesta)
+        if: always()
+        run: |
+          echo "conclusion: ${{ steps.claude.outputs.conclusion }}"
+          echo "session: ${{ steps.claude.outputs.session_id }}"
